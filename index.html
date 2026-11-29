@@ -248,7 +248,7 @@
 <div class="container">
   <header>
     <h1>AI Quran Recitation Checker</h1>
-    <p class="sub">लंबी आयतों के लिए लगातार सुनने की सुविधा + 100% पर ऑटो-नेक्स्ट</p>
+    <p class="sub">दोहराने (Repeat) पर सही शब्द अपने-आप हरा होगा + 100% पर ऑटो-नेक्स्ट</p>
   </header>
 
   <div class="controls">
@@ -457,6 +457,7 @@
     }, 1200);
   }
 
+  // रिपीट (दोहराने) पर भी सही शब्द को हरा मानने वाला बेहतर मिलान
   function evaluateRecitation(spokenArabic) {
     if (isTransitioning) return;
 
@@ -466,42 +467,82 @@
     const spokenRawWords = spokenArabic.trim().split(/\s+/).filter(Boolean);
     const normSpoken = spokenRawWords.map(normalizeArabic);
 
-    let spokenIdx = 0;
+    const usedSpokenIndices = new Set();
+    let searchCursor = 0;
     let correctCount = 0;
-    const statuses = [];
+    const statuses = new Array(targetWords.length).fill("missed");
     const reportItems = [];
 
+    // पास 1: आगे के क्रम में (और रिपीट किए गए शब्दों में) सही शब्द ढूंढें
     for (let i = 0; i < normTarget.length; i++) {
+      const targetW = normTarget[i];
+      let bestIdx = -1;
+      let bestScore = 0;
+
+      // पहले searchCursor से आगे सबसे अच्छा मैच खोजें
+      for (let j = searchCursor; j < normSpoken.length; j++) {
+        if (usedSpokenIndices.has(j)) continue;
+        const sim = similarity(targetW, normSpoken[j]);
+        if (sim >= 0.68 && sim > bestScore) {
+          bestScore = sim;
+          bestIdx = j;
+          if (sim === 1.0) break;
+        }
+      }
+
+      // यदि आगे नहीं मिला, तो पूरे बोले गए शब्दों में (रिपीट किए गए हिस्से में) खोजें
+      if (bestIdx === -1) {
+        for (let j = 0; j < normSpoken.length; j++) {
+          if (usedSpokenIndices.has(j)) continue;
+          const sim = similarity(targetW, normSpoken[j]);
+          if (sim >= 0.72 && sim > bestScore) {
+            bestScore = sim;
+            bestIdx = j;
+            if (sim === 1.0) break;
+          }
+        }
+      }
+
+      if (bestIdx !== -1) {
+        statuses[i] = "correct";
+        correctCount++;
+        usedSpokenIndices.add(bestIdx);
+        searchCursor = Math.max(searchCursor, bestIdx + 1);
+      }
+    }
+
+    // पास 2: जो शब्द सही नहीं मिले, उनके लिए देखें कि क्या कोई गलत बोला गया शब्द बचा है
+    const unusedSpoken = [];
+    for (let j = 0; j < normSpoken.length; j++) {
+      if (!usedSpokenIndices.has(j)) {
+        unusedSpoken.push({ raw: spokenRawWords[j], norm: normSpoken[j] });
+      }
+    }
+
+    let unusedIdx = 0;
+    for (let i = 0; i < normTarget.length; i++) {
+      if (statuses[i] === "correct") continue;
       const expectedWord = targetWords[i];
 
-      if (spokenIdx >= normSpoken.length) {
-        statuses.push("missed");
-        reportItems.push({
-          type: "missed",
-          html: `<b>शब्द ${i + 1} (<span class="ar-inline">${expectedWord}</span>):</b> यह शब्द छूट गया है या सुनाई नहीं दिया।`
-        });
-        continue;
+      if (unusedIdx < unusedSpoken.length) {
+        const candidate = unusedSpoken[unusedIdx];
+        const partialSim = similarity(normTarget[i], candidate.norm);
+        if (partialSim >= 0.4) {
+          statuses[i] = "wrong";
+          reportItems.push({
+            type: "wrong",
+            html: `<b>शब्द ${i + 1} में गलती:</b> सही शब्द <span class="ar-inline">${expectedWord}</span> है, लेकिन सुना गया <span class="ar-inline">"${candidate.raw}"</span>। दोबारा सही उच्चारण के साथ पढ़ें।`
+          });
+          unusedIdx++;
+          continue;
+        }
       }
 
-      const heardWordRaw = spokenRawWords[spokenIdx];
-      const sim = similarity(normTarget[i], normSpoken[spokenIdx]);
-
-      if (sim >= 0.68) {
-        statuses.push("correct");
-        correctCount++;
-        spokenIdx++;
-      } else if (spokenIdx + 1 < normSpoken.length && similarity(normTarget[i], normSpoken[spokenIdx + 1]) >= 0.72) {
-        statuses.push("correct");
-        correctCount++;
-        spokenIdx += 2;
-      } else {
-        statuses.push("wrong");
-        reportItems.push({
-          type: "wrong",
-          html: `<b>शब्द ${i + 1} में गलती:</b> सही शब्द <span class="ar-inline">${expectedWord}</span> है, लेकिन सुना गया <span class="ar-inline">"${heardWordRaw}"</span>। दोबारा सही उच्चारण के साथ पढ़ें।`
-        });
-        spokenIdx++;
-      }
+      statuses[i] = "missed";
+      reportItems.push({
+        type: "missed",
+        html: `<b>शब्द ${i + 1} (<span class="ar-inline">${expectedWord}</span>):</b> यह शब्द छूट गया है या सुनाई नहीं दिया।`
+      });
     }
 
     renderAyah(statuses);
@@ -516,7 +557,7 @@
         scheduleNextAyahAndRecord();
       }
     } else if (isRecording) {
-      statusText.textContent = `आयत ${FATIHA[currentAyahIndex].id} सुन रहा है... पूरी आयत पढ़कर "रोकें" दबाएं।`;
+      statusText.textContent = `आयत ${FATIHA[currentAyahIndex].id} सुन रहा है... ज़रूरत हो तो शब्द दोहराएं या "रोकें" दबाएं।`;
     } else {
       statusText.textContent = "जाँच पूरी हुई। नीचे दी गई रिपोर्ट में गलतियाँ देखें।";
     }
@@ -562,7 +603,7 @@
 
     recognition.onstart = () => {
       setMicUI(true);
-      statusText.textContent = `आयत ${FATIHA[currentAyahIndex].id} सुन रहा है... सांस लें तो भी सुनना जारी रहेगा।`;
+      statusText.textContent = `आयत ${FATIHA[currentAyahIndex].id} सुन रहा है...`;
     };
 
     recognition.onresult = (event) => {
@@ -598,7 +639,6 @@
         if (!isTransitioning) setMicUI(false);
         return;
       }
-      // ब्राउज़र ने अपने-आप रोका हो तो लंबी आयत के लिए दोबारा शुरू करें
       try {
         recognition.start();
       } catch (_) {
@@ -650,7 +690,7 @@
 
       mediaRecorder.start();
       setMicUI(true);
-      statusText.textContent = `आयत ${FATIHA[currentAyahIndex].id} रिकॉर्ड हो रही है... पूरी आयत पढ़कर "रोकें" दबाएं।`;
+      statusText.textContent = `आयत ${FATIHA[currentAyahIndex].id} रिकॉर्ड हो रही है...`;
     } catch (err) {
       micBtn.disabled = false;
       statusText.textContent = "Whisper AI त्रुटि: " + err.message;
