@@ -248,7 +248,7 @@
 <div class="container">
   <header>
     <h1>AI Quran Recitation Checker</h1>
-    <p class="sub">दोहराने (Repeat) पर सही शब्द अपने-आप हरा होगा + 100% पर ऑटो-नेक्स्ट</p>
+    <p class="sub">क्रम-सही मिलान (Sequence-Aware) + दोहराने पर सुधार + 100% पर ऑटो-नेक्स्ट</p>
   </header>
 
   <div class="controls">
@@ -457,7 +457,7 @@
     }, 1200);
   }
 
-  // रिपीट (दोहराने) पर भी सही शब्द को हरा मानने वाला बेहतर मिलान
+  // क्रम-सही (Sequence-Aware) + स्थानीय रिपीट मिलान
   function evaluateRecitation(spokenArabic) {
     if (isTransitioning) return;
 
@@ -467,89 +467,109 @@
     const spokenRawWords = spokenArabic.trim().split(/\s+/).filter(Boolean);
     const normSpoken = spokenRawWords.map(normalizeArabic);
 
-    const usedSpokenIndices = new Set();
-    let searchCursor = 0;
-    let correctCount = 0;
-    const statuses = new Array(targetWords.length).fill("missed");
-    const reportItems = [];
+    const n = normTarget.length;
+    const m = normSpoken.length;
 
-    // पास 1: आगे के क्रम में (और रिपीट किए गए शब्दों में) सही शब्द ढूंढें
-    for (let i = 0; i < normTarget.length; i++) {
-      const targetW = normTarget[i];
-      let bestIdx = -1;
-      let bestScore = 0;
+    // DP टेबल से सबसे अच्छा क्रम-संरेखित (sequence-aligned) मिलान निकालें
+    const MATCH_THRESHOLD = 0.72;
+    const dp = Array.from({ length: n + 1 }, () => Array(m + 1).fill(0));
+    const parent = Array.from({ length: n + 1 }, () => Array(m + 1).fill(null));
 
-      // पहले searchCursor से आगे सबसे अच्छा मैच खोजें
-      for (let j = searchCursor; j < normSpoken.length; j++) {
-        if (usedSpokenIndices.has(j)) continue;
-        const sim = similarity(targetW, normSpoken[j]);
-        if (sim >= 0.68 && sim > bestScore) {
-          bestScore = sim;
-          bestIdx = j;
-          if (sim === 1.0) break;
+    for (let i = n - 1; i >= 0; i--) {
+      for (let j = m - 1; j >= 0; j--) {
+        const sim = similarity(normTarget[i], normSpoken[j]);
+        let bestVal = dp[i + 1][j];
+        let move = "skip_target";
+
+        if (dp[i][j + 1] > bestVal) {
+          bestVal = dp[i][j + 1];
+          move = "skip_spoken";
         }
-      }
 
-      // यदि आगे नहीं मिला, तो पूरे बोले गए शब्दों में (रिपीट किए गए हिस्से में) खोजें
-      if (bestIdx === -1) {
-        for (let j = 0; j < normSpoken.length; j++) {
-          if (usedSpokenIndices.has(j)) continue;
-          const sim = similarity(targetW, normSpoken[j]);
-          if (sim >= 0.72 && sim > bestScore) {
-            bestScore = sim;
-            bestIdx = j;
-            if (sim === 1.0) break;
+        if (sim >= MATCH_THRESHOLD) {
+          const matchScore = (sim >= 0.9 ? 1.0 : 0.85) + dp[i + 1][j + 1];
+          if (matchScore > bestVal) {
+            bestVal = matchScore;
+            move = "match";
           }
         }
-      }
 
-      if (bestIdx !== -1) {
-        statuses[i] = "correct";
-        correctCount++;
-        usedSpokenIndices.add(bestIdx);
-        searchCursor = Math.max(searchCursor, bestIdx + 1);
+        dp[i][j] = bestVal;
+        parent[i][j] = move;
       }
     }
 
-    // पास 2: जो शब्द सही नहीं मिले, उनके लिए देखें कि क्या कोई गलत बोला गया शब्द बचा है
-    const unusedSpoken = [];
-    for (let j = 0; j < normSpoken.length; j++) {
-      if (!usedSpokenIndices.has(j)) {
-        unusedSpoken.push({ raw: spokenRawWords[j], norm: normSpoken[j] });
+    const matchedTargetIndices = new Set();
+    const matchedSpokenIndices = new Set();
+
+    let i = 0, j = 0;
+    while (i < n && j < m) {
+      const move = parent[i][j];
+      if (move === "match") {
+        matchedTargetIndices.add(i);
+        matchedSpokenIndices.add(j);
+        i++;
+        j++;
+      } else if (move === "skip_spoken") {
+        j++;
+      } else {
+        i++;
       }
     }
 
-    let unusedIdx = 0;
-    for (let i = 0; i < normTarget.length; i++) {
-      if (statuses[i] === "correct") continue;
-      const expectedWord = targetWords[i];
-
-      if (unusedIdx < unusedSpoken.length) {
-        const candidate = unusedSpoken[unusedIdx];
-        const partialSim = similarity(normTarget[i], candidate.norm);
-        if (partialSim >= 0.4) {
-          statuses[i] = "wrong";
-          reportItems.push({
-            type: "wrong",
-            html: `<b>शब्द ${i + 1} में गलती:</b> सही शब्द <span class="ar-inline">${expectedWord}</span> है, लेकिन सुना गया <span class="ar-inline">"${candidate.raw}"</span>। दोबारा सही उच्चारण के साथ पढ़ें।`
-          });
-          unusedIdx++;
-          continue;
+    // यदि कोई शब्द पहले गलत या छूटा हुआ था और बाद में उसी स्थान/आसपास रिपीट होकर सही बोला गया
+    for (let idx = 0; idx < n; idx++) {
+      if (matchedTargetIndices.has(idx)) continue;
+      for (let sIdx = 0; sIdx < m; sIdx++) {
+        if (matchedSpokenIndices.has(sIdx)) continue;
+        if (similarity(normTarget[idx], normSpoken[sIdx]) >= 0.78) {
+          matchedTargetIndices.add(idx);
+          matchedSpokenIndices.add(sIdx);
+          break;
         }
       }
+    }
 
-      statuses[i] = "missed";
-      reportItems.push({
-        type: "missed",
-        html: `<b>शब्द ${i + 1} (<span class="ar-inline">${expectedWord}</span>):</b> यह शब्द छूट गया है या सुनाई नहीं दिया।`
-      });
+    // अब हर टारगेट शब्द की स्थिति तय करें: सही (green), गलत (red), या छूटा हुआ (yellow)
+    const statuses = new Array(n).fill("missed");
+    const reportItems = [];
+    let correctCount = 0;
+
+    // बिना इस्तेमाल हुए बोले गए शब्दों की सूची (गलत उच्चारण दिखाने के लिए)
+    const leftoverSpoken = [];
+    for (let k = 0; k < m; k++) {
+      if (!matchedSpokenIndices.has(k)) {
+        leftoverSpoken.push({ raw: spokenRawWords[k], norm: normSpoken[k] });
+      }
+    }
+
+    let leftIdx = 0;
+    for (let idx = 0; idx < n; idx++) {
+      const expectedWord = targetWords[idx];
+      if (matchedTargetIndices.has(idx)) {
+        statuses[idx] = "correct";
+        correctCount++;
+      } else if (leftIdx < leftoverSpoken.length && similarity(normTarget[idx], leftoverSpoken[leftIdx].norm) >= 0.42) {
+        statuses[idx] = "wrong";
+        reportItems.push({
+          type: "wrong",
+          html: `<b>शब्द ${idx + 1} में गलती:</b> सही शब्द <span class="ar-inline">${expectedWord}</span> है, लेकिन सुना गया <span class="ar-inline">"${leftoverSpoken[leftIdx].raw}"</span>। दोबारा सही उच्चारण के साथ पढ़ें।`
+        });
+        leftIdx++;
+      } else {
+        statuses[idx] = "missed";
+        reportItems.push({
+          type: "missed",
+          html: `<b>शब्द ${idx + 1} (<span class="ar-inline">${expectedWord}</span>):</b> यह शब्द छूट गया है या स्पष्ट सुनाई नहीं दिया।`
+        });
+      }
     }
 
     renderAyah(statuses);
     renderMistakeReport(reportItems);
 
-    const accuracy = Math.round((correctCount / targetWords.length) * 100);
-    scoreText.textContent = `सटीकता (Accuracy): ${accuracy}% (${correctCount}/${targetWords.length} शब्द सही)`;
+    const accuracy = Math.round((correctCount / n) * 100);
+    scoreText.textContent = `सटीकता (Accuracy): ${accuracy}% (${correctCount}/${n} शब्द सही)`;
 
     if (accuracy === 100) {
       statusText.textContent = "माशाअल्लाह! पूरी आयत बिल्कुल सही पढ़ी गई।";
@@ -557,7 +577,7 @@
         scheduleNextAyahAndRecord();
       }
     } else if (isRecording) {
-      statusText.textContent = `आयत ${FATIHA[currentAyahIndex].id} सुन रहा है... ज़रूरत हो तो शब्द दोहराएं या "रोकें" दबाएं।`;
+      statusText.textContent = `आयत ${FATIHA[currentAyahIndex].id} सुन रहा है... क्रम से पढ़ें या ज़रूरत हो तो शब्द दोहराएं।`;
     } else {
       statusText.textContent = "जाँच पूरी हुई। नीचे दी गई रिपोर्ट में गलतियाँ देखें।";
     }
@@ -611,9 +631,9 @@
       let interim = "";
       let sessionFinal = "";
 
-      for (let i = event.resultIndex; i < event.results.length; i++) {
-        const txt = event.results[i][0].transcript;
-        if (event.results[i].isFinal) {
+      for (let r = event.resultIndex; r < event.results.length; r++) {
+        const txt = event.results[r][0].transcript;
+        if (event.results[r].isFinal) {
           sessionFinal += txt + " ";
         } else {
           interim += txt + " ";
