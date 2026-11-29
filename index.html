@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>AI Quran Recitation Checker - Surah Al-Fatihah</title>
+  <title>AI Quran Recitation Checker</title>
   <link href="https://fonts.googleapis.com/css2?family=Amiri+Quran&family=Noto+Sans+Devanagari:wght@400;600&display=swap" rel="stylesheet">
   <style>
     :root {
@@ -15,6 +15,7 @@
       --red: #ef4444;
       --yellow: #eab308;
       --accent: #10b981;
+      --blue: #38bdf8;
     }
 
     * { box-sizing: border-box; margin: 0; padding: 0; }
@@ -22,7 +23,7 @@
       font-family: 'Noto Sans Devanagari', sans-serif;
       background: var(--bg);
       color: var(--text);
-      padding: 20px;
+      padding: 18px;
       min-height: 100vh;
       display: flex;
       flex-direction: column;
@@ -31,39 +32,39 @@
 
     .container {
       width: 100%;
-      max-width: 760px;
+      max-width: 780px;
       background: var(--card);
       border-radius: 16px;
-      padding: 24px;
+      padding: 22px;
       box-shadow: 0 10px 30px rgba(0,0,0,0.4);
       border: 1px solid #334155;
     }
 
     header {
       text-align: center;
-      margin-bottom: 20px;
+      margin-bottom: 18px;
       direction: ltr;
     }
 
-    h1 { font-size: 1.5rem; color: var(--accent); margin-bottom: 6px; }
-    p.sub { font-size: 0.9rem; color: var(--muted); }
+    h1 { font-size: 1.45rem; color: var(--accent); margin-bottom: 4px; }
+    p.sub { font-size: 0.88rem; color: var(--muted); }
 
     .controls {
       display: flex;
       flex-wrap: wrap;
       gap: 10px;
       justify-content: center;
-      margin-bottom: 20px;
+      margin-bottom: 18px;
       direction: ltr;
     }
 
     select, button {
-      padding: 10px 16px;
+      padding: 10px 14px;
       border-radius: 10px;
       border: 1px solid #475569;
       background: #0f172a;
       color: var(--text);
-      font-size: 0.95rem;
+      font-size: 0.9rem;
       cursor: pointer;
       transition: 0.2s;
     }
@@ -81,6 +82,13 @@
       animation: pulse 1.3s infinite;
     }
 
+    button.audio-btn {
+      background: #0c4a6e;
+      border-color: #0284c7;
+      color: #e0f2fe;
+      font-weight: 600;
+    }
+
     button:disabled { opacity: 0.5; cursor: not-allowed; }
 
     @keyframes pulse {
@@ -92,8 +100,8 @@
     .ayah-box {
       background: #0f172a;
       border-radius: 12px;
-      padding: 24px;
-      margin-bottom: 18px;
+      padding: 22px;
+      margin-bottom: 16px;
       border: 1px solid #334155;
       text-align: center;
     }
@@ -101,14 +109,14 @@
     .ayah-label {
       font-size: 0.85rem;
       color: var(--muted);
-      margin-bottom: 12px;
+      margin-bottom: 10px;
       direction: ltr;
     }
 
     .quran-text {
       font-family: 'Amiri Quran', serif;
-      font-size: 2.2rem;
-      line-height: 2.3;
+      font-size: 2.1rem;
+      line-height: 2.2;
       word-spacing: 8px;
     }
 
@@ -116,7 +124,7 @@
       display: inline-block;
       padding: 2px 6px;
       border-radius: 6px;
-      transition: 0.25s;
+      transition: 0.2s;
     }
 
     .word.correct {
@@ -145,31 +153,77 @@
 
     .status {
       font-size: 0.9rem;
-      color: #38bdf8;
-      margin-bottom: 10px;
+      color: var(--blue);
+      margin-bottom: 8px;
+      word-break: break-word;
     }
 
     .heard-box {
-      font-size: 0.9rem;
+      font-size: 0.88rem;
       color: var(--muted);
       margin-top: 8px;
     }
 
     .heard-arabic {
       font-family: 'Amiri Quran', serif;
-      font-size: 1.4rem;
+      font-size: 1.35rem;
       color: #e2e8f0;
       direction: rtl;
       display: block;
       margin-top: 4px;
     }
 
+    .report-box {
+      margin-top: 14px;
+      padding-top: 12px;
+      border-top: 1px solid #1e293b;
+    }
+
+    .report-title {
+      font-size: 0.92rem;
+      font-weight: 600;
+      margin-bottom: 8px;
+      color: #f1f5f9;
+    }
+
+    .mistake-list {
+      list-style: none;
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+      font-size: 0.88rem;
+    }
+
+    .mistake-item {
+      padding: 8px 10px;
+      border-radius: 8px;
+      background: #1e293b;
+      border-left: 4px solid var(--red);
+    }
+
+    .mistake-item.missed-item {
+      border-left-color: var(--yellow);
+    }
+
+    .mistake-item.ok-item {
+      border-left-color: var(--green);
+      color: #86efac;
+    }
+
+    .ar-inline {
+      font-family: 'Amiri Quran', serif;
+      font-size: 1.2rem;
+      direction: rtl;
+      unicode-bidi: isolate;
+    }
+
     .legend {
       display: flex;
-      gap: 15px;
+      flex-wrap: wrap;
+      gap: 14px;
       justify-content: center;
-      margin-top: 16px;
-      font-size: 0.85rem;
+      margin-top: 14px;
+      font-size: 0.84rem;
       direction: ltr;
     }
 
@@ -182,15 +236,16 @@
 <div class="container">
   <header>
     <h1>AI Quran Recitation Checker</h1>
-    <p class="sub">सूरह अल-फ़ातिहा की आयत चुनें, माइक दबाएं और तिलावत करें</p>
+    <p class="sub">सही तिलावत सुनें, आयत पढ़ें और शब्द-दर-शब्द गलती देखें</p>
   </header>
 
   <div class="controls">
     <select id="ayahSelect"></select>
     <select id="engineSelect">
       <option value="webspeech">Fast Browser Speech (तुरंत चलेगा)</option>
-      <option value="whisper">Tarteel Whisper AI (पहली बार ~75MB डाउनलोड)</option>
+      <option value="whisper">Browser Whisper AI (पहली बार डाउनलोड होगा)</option>
     </select>
+    <button id="playAudioBtn" class="audio-btn">🔊 सही आयत सुनें</button>
     <button id="micBtn" class="primary">🎤 पढ़ना शुरू करें</button>
     <button id="resetBtn">🔄 रीसेट</button>
   </div>
@@ -201,11 +256,18 @@
   </div>
 
   <div class="feedback-panel">
-    <div class="status" id="statusText">स्थिति: तैयार है। आयत चुनकर माइक बटन दबाएं।</div>
+    <div class="status" id="statusText">स्थिति: तैयार है। आयत चुनकर सुनें या पढ़ें।</div>
     <div id="scoreText" style="font-weight: 600; margin-bottom: 6px;">सटीकता (Accuracy): —</div>
     <div class="heard-box">
       AI ने क्या सुना (Detected Arabic):
       <span class="heard-arabic" id="heardText">...</span>
+    </div>
+
+    <div class="report-box">
+      <div class="report-title">गलती और सुधार रिपोर्ट (Mistake Breakdown):</div>
+      <ul class="mistake-list" id="mistakeList">
+        <li class="mistake-item ok-item">अभी कोई तिलावत जाँची नहीं गई है।</li>
+      </ul>
     </div>
   </div>
 
@@ -216,8 +278,9 @@
   </div>
 </div>
 
+<audio id="quranAudio" preload="none"></audio>
+
 <script type="module">
-  // 1. सूरह अल-फ़ातिहा का डेटा
   const FATIHA = [
     { id: 1, text: "بِسْمِ اللَّهِ الرَّحْمَٰنِ الرَّحِيمِ" },
     { id: 2, text: "الْحَمْدُ لِلَّهِ رَبِّ الْعَالَمِينَ" },
@@ -230,6 +293,7 @@
 
   const ayahSelect = document.getElementById("ayahSelect");
   const engineSelect = document.getElementById("engineSelect");
+  const playAudioBtn = document.getElementById("playAudioBtn");
   const micBtn = document.getElementById("micBtn");
   const resetBtn = document.getElementById("resetBtn");
   const quranDisplay = document.getElementById("quranDisplay");
@@ -237,6 +301,8 @@
   const statusText = document.getElementById("statusText");
   const scoreText = document.getElementById("scoreText");
   const heardText = document.getElementById("heardText");
+  const mistakeList = document.getElementById("mistakeList");
+  const quranAudio = document.getElementById("quranAudio");
 
   let currentAyahIndex = 0;
   let isRecording = false;
@@ -245,13 +311,19 @@
   let audioChunks = [];
   let whisperPipeline = null;
 
-  // ड्रॉपडाउन भरें
   FATIHA.forEach((ayah, idx) => {
     const opt = document.createElement("option");
     opt.value = idx;
     opt.textContent = `आयत ${ayah.id}: ${ayah.text.slice(0, 22)}...`;
     ayahSelect.appendChild(opt);
   });
+
+  // EveryAyah.com (Alafasy 128kbps) से आयत की MP3 URL बनाना: Surah 001 + Ayah 001..007
+  function getAyahAudioUrl(ayahId) {
+    const surahStr = "001";
+    const ayahStr = String(ayahId).padStart(3, "0");
+    return `https://everyayah.com/data/Alafasy_128kbps/${surahStr}${ayahStr}.mp3`;
+  }
 
   function renderAyah(statuses = []) {
     const ayah = FATIHA[currentAyahIndex];
@@ -263,22 +335,20 @@
     }).join(" ");
   }
 
-  // 2. अरबी टेक्स्ट नॉर्मलाइज़ेशन (हरकात और अलिफ़/हमज़ा को एक समान करना)
   function normalizeArabic(str) {
     return str
-      .replace(/[\u064B-\u065F\u0670\u06D6-\u06ED]/g, "") // तश्कील/हरकात हटाएं
-      .replace(/[أإآٱ]/g, "ا") // सभी अलिफ़ को सामान्य अलिफ़ बनाएं
+      .replace(/[\u064B-\u065F\u0670\u06D6-\u06ED]/g, "")
+      .replace(/[أإآٱ]/g, "ا")
       .replace(/ى/g, "ي")
       .replace(/ؤ/g, "و")
       .replace(/ئ/g, "ي")
       .replace(/ة/g, "ه")
-      .replace(/ـ/g, "") // कशीदा हटाएं
-      .replace(/[^\u0621-\u064A\s]/g, "") // केवल अरबी अक्षर रखें
+      .replace(/ـ/g, "")
+      .replace(/[^\u0621-\u064A\s]/g, "")
       .replace(/\s+/g, " ")
       .trim();
   }
 
-  // Levenshtein Distance (दो शब्दों में समानता मापने के लिए)
   function similarity(s1, s2) {
     if (s1 === s2) return 1.0;
     const len1 = s1.length, len2 = s2.length;
@@ -295,52 +365,104 @@
     return 1 - dp[len1][len2] / Math.max(len1, len2);
   }
 
-  // 3. असली आयत और पढ़ी गई आवाज़ का मिलान
+  function renderMistakeReport(reportItems) {
+    mistakeList.innerHTML = "";
+    if (reportItems.length === 0) {
+      mistakeList.innerHTML = `<li class="mistake-item ok-item">माशाअल्लाह! किसी भी शब्द में गलती या कमी नहीं मिली।</li>`;
+      return;
+    }
+    reportItems.forEach(item => {
+      const li = document.createElement("li");
+      li.className = `mistake-item ${item.type === "missed" ? "missed-item" : ""}`;
+      li.innerHTML = item.html;
+      mistakeList.appendChild(li);
+    });
+  }
+
   function evaluateRecitation(spokenArabic) {
     heardText.textContent = spokenArabic || "(कुछ सुनाई नहीं दिया)";
     const targetWords = FATIHA[currentAyahIndex].text.split(" ");
     const normTarget = targetWords.map(normalizeArabic);
-    const normSpoken = normalizeArabic(spokenArabic).split(" ").filter(Boolean);
+    const spokenRawWords = spokenArabic.trim().split(/\s+/).filter(Boolean);
+    const normSpoken = spokenRawWords.map(normalizeArabic);
 
     let spokenIdx = 0;
     let correctCount = 0;
     const statuses = [];
+    const reportItems = [];
 
     for (let i = 0; i < normTarget.length; i++) {
+      const expectedWord = targetWords[i];
+
       if (spokenIdx >= normSpoken.length) {
         statuses.push("missed");
+        reportItems.push({
+          type: "missed",
+          html: `<b>शब्द ${i + 1} (<span class="ar-inline">${expectedWord}</span>):</b> यह शब्द छूट गया है।`
+        });
         continue;
       }
 
+      const heardWordRaw = spokenRawWords[spokenIdx];
       const sim = similarity(normTarget[i], normSpoken[spokenIdx]);
+
       if (sim >= 0.72) {
         statuses.push("correct");
         correctCount++;
         spokenIdx++;
       } else if (spokenIdx + 1 < normSpoken.length && similarity(normTarget[i], normSpoken[spokenIdx + 1]) >= 0.75) {
-        // यूज़र ने बीच में कोई अतिरिक्त गलत शब्द बोला है
         statuses.push("correct");
         correctCount++;
         spokenIdx += 2;
       } else {
         statuses.push("wrong");
+        reportItems.push({
+          type: "wrong",
+          html: `<b>शब्द ${i + 1} में गलती:</b> सही शब्द <span class="ar-inline">${expectedWord}</span> है, लेकिन सुना गया <span class="ar-inline">"${heardWordRaw}"</span>। दोबारा सही उच्चारण के साथ पढ़ें।`
+        });
         spokenIdx++;
       }
     }
 
     renderAyah(statuses);
+    renderMistakeReport(reportItems);
+
     const accuracy = Math.round((correctCount / targetWords.length) * 100);
     scoreText.textContent = `सटीकता (Accuracy): ${accuracy}% (${correctCount}/${targetWords.length} शब्द सही)`;
     statusText.textContent = accuracy === 100
       ? "माशाअल्लाह! पूरी आयत बिल्कुल सही पढ़ी गई।"
-      : "जाँच पूरी हुई। लाल/पीले शब्दों पर ध्यान दें।";
+      : "जाँच पूरी हुई। नीचे दी गई रिपोर्ट में गलतियाँ देखें।";
   }
 
-  // 4A. ब्राउज़र Web Speech API (Fast Mode)
+  // MP3 ऑडियो प्लेयर
+  playAudioBtn.addEventListener("click", () => {
+    const ayah = FATIHA[currentAyahIndex];
+    const url = getAyahAudioUrl(ayah.id);
+    if (!quranAudio.paused && quranAudio.src === url) {
+      quranAudio.pause();
+      quranAudio.currentTime = 0;
+      playAudioBtn.textContent = "🔊 सही आयत सुनें";
+      return;
+    }
+    quranAudio.src = url;
+    playAudioBtn.textContent = "⏹ ऑडियो रोकें";
+    statusText.textContent = `सही तिलावत चल रही है (आयत ${ayah.id})...`;
+    quranAudio.play().catch(err => {
+      playAudioBtn.textContent = "🔊 सही आयत सुनें";
+      statusText.textContent = "ऑडियो चलाने में समस्या: " + err.message;
+    });
+  });
+
+  quranAudio.addEventListener("ended", () => {
+    playAudioBtn.textContent = "🔊 सही आयत सुनें";
+    statusText.textContent = "ऑडियो पूरा हुआ। अब आप पढ़कर जाँच सकते हैं।";
+  });
+
+  // 4A. Web Speech API
   function startWebSpeech() {
     const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
     if (!SpeechRecognition) {
-      alert("आपका ब्राउज़र Web Speech API सपोर्ट नहीं करता। कृपया Chrome का उपयोग करें या Whisper AI मोड चुनें।");
+      statusText.textContent = "इस ब्राउज़र में Web Speech API उपलब्ध नहीं है। Chrome या Whisper AI मोड आज़माएं।";
       return;
     }
 
@@ -365,7 +487,7 @@
     };
 
     recognition.onerror = (e) => {
-      statusText.textContent = "त्रुटि: " + e.error + " (माइक की अनुमति जांचें)";
+      statusText.textContent = "त्रुटि: " + e.error + " (माइक अनुमति या इंटरनेट जांचें)";
     };
 
     recognition.onend = () => {
@@ -377,14 +499,24 @@
     recognition.start();
   }
 
-  // 4B. Tarteel Whisper AI (Transformers.js Browser Mode)
+  // 4B. Browser Whisper AI with progress callback
   async function startWhisperRecording() {
     try {
       if (!whisperPipeline) {
-        statusText.textContent = "Tarteel Quran AI मॉडल लोड हो रहा है (पहली बार 15-30 सेकंड लगेंगे)...";
         micBtn.disabled = true;
+        statusText.textContent = "Whisper AI मॉडल डाउनलोड हो रहा है... कृपया प्रतीक्षा करें।";
         const { pipeline } = await import("https://cdn.jsdelivr.net/npm/@xenova/transformers@2.17.2");
-        whisperPipeline = await pipeline("automatic-speech-recognition", "Xenova/whisper-tiny");
+        whisperPipeline = await pipeline(
+          "automatic-speech-recognition",
+          "Xenova/whisper-base",
+          {
+            progress_callback: (p) => {
+              if (p.status === "progress" && p.progress) {
+                statusText.textContent = `मॉडल डाउनलोड हो रहा है (${p.file || ""}): ${Math.round(p.progress)}%`;
+              }
+            }
+          }
+        );
         micBtn.disabled = false;
       }
 
@@ -398,7 +530,8 @@
         const blob = new Blob(audioChunks, { type: "audio/webm" });
         const url = URL.createObjectURL(blob);
         const result = await whisperPipeline(url, { language: "arabic", task: "transcribe" });
-        evaluateRecitation(result.text);
+        URL.revokeObjectURL(url);
+        evaluateRecitation(result.text || "");
         stream.getTracks().forEach(t => t.stop());
       };
 
@@ -409,11 +542,10 @@
       statusText.textContent = "रिकॉर्डिंग चालू है... आयत पूरी पढ़कर बटन दबाएं।";
     } catch (err) {
       micBtn.disabled = false;
-      statusText.textContent = "माइक या मॉडल लोड करने में समस्या: " + err.message;
+      statusText.textContent = "Whisper AI त्रुटि: " + err.message;
     }
   }
 
-  // बटन इवेंट्स
   micBtn.addEventListener("click", () => {
     const mode = engineSelect.value;
     if (!isRecording) {
@@ -422,24 +554,31 @@
       else startWhisperRecording();
     } else {
       if (mode === "webspeech" && recognition) recognition.stop();
-      if (mode === "whisper" && mediaRecorder) mediaRecorder.stop();
+      if (mode === "whisper" && mediaRecorder && mediaRecorder.state !== "inactive") mediaRecorder.stop();
       isRecording = false;
       micBtn.textContent = "🎤 पढ़ना शुरू करें";
       micBtn.classList.remove("recording");
     }
   });
 
-  ayahSelect.addEventListener("change", (e) => {
-    currentAyahIndex = Number(e.target.value);
+  function resetView() {
+    quranAudio.pause();
+    quranAudio.currentTime = 0;
+    playAudioBtn.textContent = "🔊 सही आयत सुनें";
     renderAyah();
     heardText.textContent = "...";
     scoreText.textContent = "सटीकता (Accuracy): —";
+    mistakeList.innerHTML = `<li class="mistake-item ok-item">अभी कोई तिलावत जाँची नहीं गई है।</li>`;
+  }
+
+  ayahSelect.addEventListener("change", (e) => {
+    currentAyahIndex = Number(e.target.value);
+    resetView();
+    statusText.textContent = `आयत ${FATIHA[currentAyahIndex].id} चुनी गई।`;
   });
 
   resetBtn.addEventListener("click", () => {
-    renderAyah();
-    heardText.textContent = "...";
-    scoreText.textContent = "सटीकता (Accuracy): —";
+    resetView();
     statusText.textContent = "रीसेट हो गया।";
   });
 
