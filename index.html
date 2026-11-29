@@ -89,6 +89,18 @@
       font-weight: 600;
     }
 
+    button.toggle-on {
+      background: #14532d;
+      border-color: var(--green);
+      color: #dcfce7;
+    }
+
+    button.toggle-off {
+      background: #1e293b;
+      border-color: #64748b;
+      color: var(--muted);
+    }
+
     button:disabled { opacity: 0.5; cursor: not-allowed; }
 
     @keyframes pulse {
@@ -236,7 +248,7 @@
 <div class="container">
   <header>
     <h1>AI Quran Recitation Checker</h1>
-    <p class="sub">सही तिलावत सुनें, आयत पढ़ें और शब्द-दर-शब्द गलती देखें</p>
+    <p class="sub">100% सही होने पर अगली आयत और ऑटो-रिकॉर्डिंग अपने-आप शुरू होगी</p>
   </header>
 
   <div class="controls">
@@ -245,6 +257,7 @@
       <option value="webspeech">Fast Browser Speech (तुरंत चलेगा)</option>
       <option value="whisper">Browser Whisper AI (पहली बार डाउनलोड होगा)</option>
     </select>
+    <button id="autoNextBtn" class="toggle-on">🔁 ऑटो-नेक्स्ट: चालू</button>
     <button id="playAudioBtn" class="audio-btn">🔊 सही आयत सुनें</button>
     <button id="micBtn" class="primary">🎤 पढ़ना शुरू करें</button>
     <button id="resetBtn">🔄 रीसेट</button>
@@ -293,6 +306,7 @@
 
   const ayahSelect = document.getElementById("ayahSelect");
   const engineSelect = document.getElementById("engineSelect");
+  const autoNextBtn = document.getElementById("autoNextBtn");
   const playAudioBtn = document.getElementById("playAudioBtn");
   const micBtn = document.getElementById("micBtn");
   const resetBtn = document.getElementById("resetBtn");
@@ -306,6 +320,10 @@
 
   let currentAyahIndex = 0;
   let isRecording = false;
+  let autoNextEnabled = true;
+  let isTransitioning = false;
+  let autoAdvanceTimer = null;
+
   let recognition = null;
   let mediaRecorder = null;
   let audioChunks = [];
@@ -318,7 +336,6 @@
     ayahSelect.appendChild(opt);
   });
 
-  // EveryAyah.com (Alafasy 128kbps) से आयत की MP3 URL बनाना: Surah 001 + Ayah 001..007
   function getAyahAudioUrl(ayahId) {
     const surahStr = "001";
     const ayahStr = String(ayahId).padStart(3, "0");
@@ -379,7 +396,65 @@
     });
   }
 
+  function clearPendingAutoAdvance() {
+    if (autoAdvanceTimer) {
+      clearTimeout(autoAdvanceTimer);
+      autoAdvanceTimer = null;
+    }
+  }
+
+  function setMicUI(recording) {
+    isRecording = recording;
+    if (recording) {
+      micBtn.textContent = "⏹ रोकें (सुन रहा है...)";
+      micBtn.classList.add("recording");
+    } else {
+      micBtn.textContent = "🎤 पढ़ना शुरू करें";
+      micBtn.classList.remove("recording");
+    }
+  }
+
+  function stopCurrentRecorder(forAutoTransition = false) {
+    clearPendingAutoAdvance();
+    isTransitioning = forAutoTransition;
+    const mode = engineSelect.value;
+    if (mode === "webspeech" && recognition) {
+      try { recognition.stop(); } catch (_) {}
+    }
+    if (mode === "whisper" && mediaRecorder && mediaRecorder.state !== "inactive") {
+      try { mediaRecorder.stop(); } catch (_) {}
+    }
+    setMicUI(false);
+  }
+
+  function scheduleNextAyahAndRecord() {
+    clearPendingAutoAdvance();
+    if (!autoNextEnabled || isTransitioning) return;
+
+    if (currentAyahIndex + 1 >= FATIHA.length) {
+      statusText.textContent = "माशाअल्लाह! सूरह अल-फ़ातिहा की सभी आयतें पूरी हो गईं।";
+      return;
+    }
+
+    isTransitioning = true;
+    stopCurrentRecorder(true);
+    statusText.textContent = `100% सही! अगली आयत (${currentAyahIndex + 2}) पर जा रहे हैं और रिकॉर्डिंग शुरू होगी...`;
+
+    autoAdvanceTimer = setTimeout(() => {
+      currentAyahIndex += 1;
+      ayahSelect.value = String(currentAyahIndex);
+      renderAyah();
+      heardText.textContent = "...";
+      scoreText.textContent = "सटीकता (Accuracy): —";
+      mistakeList.innerHTML = `<li class="mistake-item ok-item">नई आयत शुरू हो रही है...</li>`;
+      isTransitioning = false;
+      startRecordingForCurrentMode();
+    }, 1200);
+  }
+
   function evaluateRecitation(spokenArabic) {
+    if (isTransitioning) return;
+
     heardText.textContent = spokenArabic || "(कुछ सुनाई नहीं दिया)";
     const targetWords = FATIHA[currentAyahIndex].text.split(" ");
     const normTarget = targetWords.map(normalizeArabic);
@@ -429,12 +504,17 @@
 
     const accuracy = Math.round((correctCount / targetWords.length) * 100);
     scoreText.textContent = `सटीकता (Accuracy): ${accuracy}% (${correctCount}/${targetWords.length} शब्द सही)`;
-    statusText.textContent = accuracy === 100
-      ? "माशाअल्लाह! पूरी आयत बिल्कुल सही पढ़ी गई।"
-      : "जाँच पूरी हुई। नीचे दी गई रिपोर्ट में गलतियाँ देखें।";
+
+    if (accuracy === 100) {
+      statusText.textContent = "माशाअल्लाह! पूरी आयत बिल्कुल सही पढ़ी गई।";
+      if (autoNextEnabled) {
+        scheduleNextAyahAndRecord();
+      }
+    } else {
+      statusText.textContent = "जाँच पूरी हुई। नीचे दी गई रिपोर्ट में गलतियाँ देखें।";
+    }
   }
 
-  // MP3 ऑडियो प्लेयर
   playAudioBtn.addEventListener("click", () => {
     const ayah = FATIHA[currentAyahIndex];
     const url = getAyahAudioUrl(ayah.id);
@@ -458,7 +538,6 @@
     statusText.textContent = "ऑडियो पूरा हुआ। अब आप पढ़कर जाँच सकते हैं।";
   });
 
-  // 4A. Web Speech API
   function startWebSpeech() {
     const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
     if (!SpeechRecognition) {
@@ -472,13 +551,12 @@
     recognition.continuous = false;
 
     recognition.onstart = () => {
-      isRecording = true;
-      micBtn.textContent = "⏹ रोकें (सुन रहा है...)";
-      micBtn.classList.add("recording");
-      statusText.textContent = "अब आयत पढ़ना शुरू करें...";
+      setMicUI(true);
+      statusText.textContent = `आयत ${FATIHA[currentAyahIndex].id} सुन रहा है... पढ़ना शुरू करें।`;
     };
 
     recognition.onresult = (event) => {
+      if (isTransitioning) return;
       let transcript = "";
       for (let i = 0; i < event.results.length; i++) {
         transcript += event.results[i][0].transcript + " ";
@@ -487,19 +565,19 @@
     };
 
     recognition.onerror = (e) => {
+      if (isTransitioning) return;
       statusText.textContent = "त्रुटि: " + e.error + " (माइक अनुमति या इंटरनेट जांचें)";
     };
 
     recognition.onend = () => {
-      isRecording = false;
-      micBtn.textContent = "🎤 पढ़ना शुरू करें";
-      micBtn.classList.remove("recording");
+      if (!isTransitioning) {
+        setMicUI(false);
+      }
     };
 
     recognition.start();
   }
 
-  // 4B. Browser Whisper AI with progress callback
   async function startWhisperRecording() {
     try {
       if (!whisperPipeline) {
@@ -526,42 +604,60 @@
 
       mediaRecorder.ondataavailable = (e) => audioChunks.push(e.data);
       mediaRecorder.onstop = async () => {
+        const shouldAnalyze = !isTransitioning;
+        stream.getTracks().forEach(t => t.stop());
+        if (!shouldAnalyze) return;
+
         statusText.textContent = "AI आपकी आवाज़ का विश्लेषण कर रहा है...";
         const blob = new Blob(audioChunks, { type: "audio/webm" });
         const url = URL.createObjectURL(blob);
         const result = await whisperPipeline(url, { language: "arabic", task: "transcribe" });
         URL.revokeObjectURL(url);
         evaluateRecitation(result.text || "");
-        stream.getTracks().forEach(t => t.stop());
       };
 
       mediaRecorder.start();
-      isRecording = true;
-      micBtn.textContent = "⏹ पढ़ना पूरा हुआ (जांचें)";
-      micBtn.classList.add("recording");
-      statusText.textContent = "रिकॉर्डिंग चालू है... आयत पूरी पढ़कर बटन दबाएं।";
+      setMicUI(true);
+      statusText.textContent = `आयत ${FATIHA[currentAyahIndex].id} रिकॉर्ड हो रही है...`;
     } catch (err) {
       micBtn.disabled = false;
       statusText.textContent = "Whisper AI त्रुटि: " + err.message;
     }
   }
 
-  micBtn.addEventListener("click", () => {
-    const mode = engineSelect.value;
-    if (!isRecording) {
-      renderAyah();
-      if (mode === "webspeech") startWebSpeech();
-      else startWhisperRecording();
+  function startRecordingForCurrentMode() {
+    renderAyah();
+    if (engineSelect.value === "webspeech") startWebSpeech();
+    else startWhisperRecording();
+  }
+
+  autoNextBtn.addEventListener("click", () => {
+    autoNextEnabled = !autoNextEnabled;
+    if (autoNextEnabled) {
+      autoNextBtn.textContent = "🔁 ऑटो-नेक्स्ट: चालू";
+      autoNextBtn.className = "toggle-on";
     } else {
-      if (mode === "webspeech" && recognition) recognition.stop();
-      if (mode === "whisper" && mediaRecorder && mediaRecorder.state !== "inactive") mediaRecorder.stop();
-      isRecording = false;
-      micBtn.textContent = "🎤 पढ़ना शुरू करें";
-      micBtn.classList.remove("recording");
+      autoNextBtn.textContent = "🔁 ऑटो-नेक्स्ट: बंद";
+      autoNextBtn.className = "toggle-off";
+      clearPendingAutoAdvance();
+      isTransitioning = false;
+    }
+  });
+
+  micBtn.addEventListener("click", () => {
+    if (!isRecording) {
+      isTransitioning = false;
+      startRecordingForCurrentMode();
+    } else {
+      stopCurrentRecorder(false);
+      statusText.textContent = "रिकॉर्डिंग रोकी गई।";
     }
   });
 
   function resetView() {
+    clearPendingAutoAdvance();
+    stopCurrentRecorder(false);
+    isTransitioning = false;
     quranAudio.pause();
     quranAudio.currentTime = 0;
     playAudioBtn.textContent = "🔊 सही आयत सुनें";
