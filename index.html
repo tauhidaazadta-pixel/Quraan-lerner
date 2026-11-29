@@ -248,7 +248,7 @@
 <div class="container">
   <header>
     <h1>AI Quran Recitation Checker</h1>
-    <p class="sub">क्रम-सही मिलान (Sequence-Aware) + दोहराने पर सुधार + 100% पर ऑटो-नेक्स्ट</p>
+    <p class="sub">सीधा क्रम मिलान (No Random Jump) + 100% पर ऑटो-नेक्स्ट</p>
   </header>
 
   <div class="controls">
@@ -457,119 +457,91 @@
     }, 1200);
   }
 
-  // क्रम-सही (Sequence-Aware) + स्थानीय रिपीट मिलान
+  // सीधा क्रम-आधारित मिलान: बेतरतीब आगे-पीछे कूदने या बेमेल शब्द पर लाल रंग लगाने से बचता है
   function evaluateRecitation(spokenArabic) {
     if (isTransitioning) return;
 
     heardText.textContent = spokenArabic || "(कुछ सुनाई नहीं दिया)";
     const targetWords = FATIHA[currentAyahIndex].text.split(" ");
     const normTarget = targetWords.map(normalizeArabic);
-    const spokenRawWords = spokenArabic.trim().split(/\s+/).filter(Boolean);
-    const normSpoken = spokenRawWords.map(normalizeArabic);
 
-    const n = normTarget.length;
-    const m = normSpoken.length;
-
-    // DP टेबल से सबसे अच्छा क्रम-संरेखित (sequence-aligned) मिलान निकालें
-    const MATCH_THRESHOLD = 0.72;
-    const dp = Array.from({ length: n + 1 }, () => Array(m + 1).fill(0));
-    const parent = Array.from({ length: n + 1 }, () => Array(m + 1).fill(null));
-
-    for (let i = n - 1; i >= 0; i--) {
-      for (let j = m - 1; j >= 0; j--) {
-        const sim = similarity(normTarget[i], normSpoken[j]);
-        let bestVal = dp[i + 1][j];
-        let move = "skip_target";
-
-        if (dp[i][j + 1] > bestVal) {
-          bestVal = dp[i][j + 1];
-          move = "skip_spoken";
-        }
-
-        if (sim >= MATCH_THRESHOLD) {
-          const matchScore = (sim >= 0.9 ? 1.0 : 0.85) + dp[i + 1][j + 1];
-          if (matchScore > bestVal) {
-            bestVal = matchScore;
-            move = "match";
-          }
-        }
-
-        dp[i][j] = bestVal;
-        parent[i][j] = move;
+    const rawTokens = spokenArabic.trim().split(/\s+/).filter(Boolean);
+    // लगातार दोहराए गए एक ही शब्द को एक बार रखें
+    const dedupedRaw = [];
+    const dedupedNorm = [];
+    for (let k = 0; k < rawTokens.length; k++) {
+      const nw = normalizeArabic(rawTokens[k]);
+      if (!nw) continue;
+      if (dedupedNorm.length > 0 && similarity(dedupedNorm[dedupedNorm.length - 1], nw) >= 0.85) {
+        continue;
       }
+      dedupedRaw.push(rawTokens[k]);
+      dedupedNorm.push(nw);
     }
 
-    const matchedTargetIndices = new Set();
-    const matchedSpokenIndices = new Set();
-
-    let i = 0, j = 0;
-    while (i < n && j < m) {
-      const move = parent[i][j];
-      if (move === "match") {
-        matchedTargetIndices.add(i);
-        matchedSpokenIndices.add(j);
-        i++;
-        j++;
-      } else if (move === "skip_spoken") {
-        j++;
-      } else {
-        i++;
-      }
-    }
-
-    // यदि कोई शब्द पहले गलत या छूटा हुआ था और बाद में उसी स्थान/आसपास रिपीट होकर सही बोला गया
-    for (let idx = 0; idx < n; idx++) {
-      if (matchedTargetIndices.has(idx)) continue;
-      for (let sIdx = 0; sIdx < m; sIdx++) {
-        if (matchedSpokenIndices.has(sIdx)) continue;
-        if (similarity(normTarget[idx], normSpoken[sIdx]) >= 0.78) {
-          matchedTargetIndices.add(idx);
-          matchedSpokenIndices.add(sIdx);
-          break;
-        }
-      }
-    }
-
-    // अब हर टारगेट शब्द की स्थिति तय करें: सही (green), गलत (red), या छूटा हुआ (yellow)
-    const statuses = new Array(n).fill("missed");
+    const statuses = new Array(targetWords.length).fill("missed");
     const reportItems = [];
     let correctCount = 0;
+    let sIdx = 0;
 
-    // बिना इस्तेमाल हुए बोले गए शब्दों की सूची (गलत उच्चारण दिखाने के लिए)
-    const leftoverSpoken = [];
-    for (let k = 0; k < m; k++) {
-      if (!matchedSpokenIndices.has(k)) {
-        leftoverSpoken.push({ raw: spokenRawWords[k], norm: normSpoken[k] });
-      }
-    }
+    for (let tIdx = 0; tIdx < normTarget.length; tIdx++) {
+      const targetW = normTarget[tIdx];
+      const expectedWord = targetWords[tIdx];
 
-    let leftIdx = 0;
-    for (let idx = 0; idx < n; idx++) {
-      const expectedWord = targetWords[idx];
-      if (matchedTargetIndices.has(idx)) {
-        statuses[idx] = "correct";
-        correctCount++;
-      } else if (leftIdx < leftoverSpoken.length && similarity(normTarget[idx], leftoverSpoken[leftIdx].norm) >= 0.42) {
-        statuses[idx] = "wrong";
-        reportItems.push({
-          type: "wrong",
-          html: `<b>शब्द ${idx + 1} में गलती:</b> सही शब्द <span class="ar-inline">${expectedWord}</span> है, लेकिन सुना गया <span class="ar-inline">"${leftoverSpoken[leftIdx].raw}"</span>। दोबारा सही उच्चारण के साथ पढ़ें।`
-        });
-        leftIdx++;
-      } else {
-        statuses[idx] = "missed";
+      if (sIdx >= dedupedNorm.length) {
+        statuses[tIdx] = "missed";
         reportItems.push({
           type: "missed",
-          html: `<b>शब्द ${idx + 1} (<span class="ar-inline">${expectedWord}</span>):</b> यह शब्द छूट गया है या स्पष्ट सुनाई नहीं दिया।`
+          html: `<b>शब्द ${tIdx + 1} (<span class="ar-inline">${expectedWord}</span>):</b> यह शब्द छूट गया है या सुनाई नहीं दिया।`
         });
+        continue;
+      }
+
+      // वर्तमान स्थिति पर सीधा मिलान देखें
+      const directSim = similarity(targetW, dedupedNorm[sIdx]);
+      if (directSim >= 0.70) {
+        statuses[tIdx] = "correct";
+        correctCount++;
+        sIdx++;
+        continue;
+      }
+
+      // यदि बोला गया अगला शब्द इस टारगेट शब्द से मिलता हो (यानी पिछला शब्द बोला ही नहीं गया था)
+      if (sIdx + 1 < dedupedNorm.length && similarity(targetW, dedupedNorm[sIdx + 1]) >= 0.75 && directSim < 0.5) {
+        statuses[tIdx] = "missed";
+        reportItems.push({
+          type: "missed",
+          html: `<b>शब्द ${tIdx + 1} (<span class="ar-inline">${expectedWord}</span>):</b> यह शब्द छूट गया है या सुनाई नहीं दिया।`
+        });
+        continue;
+      }
+
+      // यदि शब्द काफ़ी मिलता-जुलता (>= 0.50) है तो गलत उच्चारण मानें, वरना छूटा हुआ (missed) दिखाएं
+      if (directSim >= 0.50) {
+        statuses[tIdx] = "wrong";
+        reportItems.push({
+          type: "wrong",
+          html: `<b>शब्द ${tIdx + 1} में गलती:</b> सही शब्द <span class="ar-inline">${expectedWord}</span> है, लेकिन सुना गया <span class="ar-inline">"${dedupedRaw[sIdx]}"</span>।`
+        });
+        sIdx++;
+      } else {
+        statuses[tIdx] = "missed";
+        reportItems.push({
+          type: "missed",
+          html: `<b>शब्द ${tIdx + 1} (<span class="ar-inline">${expectedWord}</span>):</b> यह शब्द छूट गया है या स्पष्ट सुनाई नहीं दिया।`
+        });
+        // यदि बोले गए शब्द में कोई भी अक्षर टारगेट से मेल नहीं खाता, तो सटीक क्रम बनाए रखने के लिए आगे बढ़ें
+        if (tIdx + 1 < normTarget.length && similarity(normTarget[tIdx + 1], dedupedNorm[sIdx]) < 0.5) {
+          sIdx++;
+        }
       }
     }
 
     renderAyah(statuses);
     renderMistakeReport(reportItems);
 
-    const accuracy = Math.round((correctCount / n) * 100);
-    scoreText.textContent = `सटीकता (Accuracy): ${accuracy}% (${correctCount}/${n} शब्द सही)`;
+    const accuracy = Math.round((correctCount / targetWords.length) * 100);
+    scoreText.textContent = `सटीकता (Accuracy): ${accuracy}% (${correctCount}/${targetWords.length} शब्द सही)`;
 
     if (accuracy === 100) {
       statusText.textContent = "माशाअल्लाह! पूरी आयत बिल्कुल सही पढ़ी गई।";
@@ -577,7 +549,7 @@
         scheduleNextAyahAndRecord();
       }
     } else if (isRecording) {
-      statusText.textContent = `आयत ${FATIHA[currentAyahIndex].id} सुन रहा है... क्रम से पढ़ें या ज़रूरत हो तो शब्द दोहराएं।`;
+      statusText.textContent = `आयत ${FATIHA[currentAyahIndex].id} सुन रहा है...`;
     } else {
       statusText.textContent = "जाँच पूरी हुई। नीचे दी गई रिपोर्ट में गलतियाँ देखें।";
     }
@@ -651,7 +623,7 @@
     recognition.onerror = (e) => {
       if (isTransitioning || manualStopRequested) return;
       if (e.error === "no-speech" || e.error === "aborted") return;
-      statusText.textContent = "त्रुटि: " + e.error + " (Chrome में खोलें या माइक अनुमति जांचें)";
+      statusText.textContent = "त्रुटि: " + e.error + " (माइक अनुमति जांचें)";
     };
 
     recognition.onend = () => {
