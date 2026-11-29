@@ -248,7 +248,7 @@
 <div class="container">
   <header>
     <h1>AI Quran Recitation Checker</h1>
-    <p class="sub">100% सही होने पर अगली आयत और ऑटो-रिकॉर्डिंग अपने-आप शुरू होगी</p>
+    <p class="sub">लंबी आयतों के लिए लगातार सुनने की सुविधा + 100% पर ऑटो-नेक्स्ट</p>
   </header>
 
   <div class="controls">
@@ -320,11 +320,13 @@
 
   let currentAyahIndex = 0;
   let isRecording = false;
+  let manualStopRequested = false;
   let autoNextEnabled = true;
   let isTransitioning = false;
   let autoAdvanceTimer = null;
 
   let recognition = null;
+  let finalTranscriptBuffer = "";
   let mediaRecorder = null;
   let audioChunks = [];
   let whisperPipeline = null;
@@ -416,6 +418,7 @@
 
   function stopCurrentRecorder(forAutoTransition = false) {
     clearPendingAutoAdvance();
+    manualStopRequested = true;
     isTransitioning = forAutoTransition;
     const mode = engineSelect.value;
     if (mode === "webspeech" && recognition) {
@@ -432,6 +435,7 @@
     if (!autoNextEnabled || isTransitioning) return;
 
     if (currentAyahIndex + 1 >= FATIHA.length) {
+      stopCurrentRecorder(false);
       statusText.textContent = "माशाअल्लाह! सूरह अल-फ़ातिहा की सभी आयतें पूरी हो गईं।";
       return;
     }
@@ -443,6 +447,7 @@
     autoAdvanceTimer = setTimeout(() => {
       currentAyahIndex += 1;
       ayahSelect.value = String(currentAyahIndex);
+      finalTranscriptBuffer = "";
       renderAyah();
       heardText.textContent = "...";
       scoreText.textContent = "सटीकता (Accuracy): —";
@@ -473,7 +478,7 @@
         statuses.push("missed");
         reportItems.push({
           type: "missed",
-          html: `<b>शब्द ${i + 1} (<span class="ar-inline">${expectedWord}</span>):</b> यह शब्द छूट गया है।`
+          html: `<b>शब्द ${i + 1} (<span class="ar-inline">${expectedWord}</span>):</b> यह शब्द छूट गया है या सुनाई नहीं दिया।`
         });
         continue;
       }
@@ -481,11 +486,11 @@
       const heardWordRaw = spokenRawWords[spokenIdx];
       const sim = similarity(normTarget[i], normSpoken[spokenIdx]);
 
-      if (sim >= 0.72) {
+      if (sim >= 0.68) {
         statuses.push("correct");
         correctCount++;
         spokenIdx++;
-      } else if (spokenIdx + 1 < normSpoken.length && similarity(normTarget[i], normSpoken[spokenIdx + 1]) >= 0.75) {
+      } else if (spokenIdx + 1 < normSpoken.length && similarity(normTarget[i], normSpoken[spokenIdx + 1]) >= 0.72) {
         statuses.push("correct");
         correctCount++;
         spokenIdx += 2;
@@ -510,6 +515,8 @@
       if (autoNextEnabled) {
         scheduleNextAyahAndRecord();
       }
+    } else if (isRecording) {
+      statusText.textContent = `आयत ${FATIHA[currentAyahIndex].id} सुन रहा है... पूरी आयत पढ़कर "रोकें" दबाएं।`;
     } else {
       statusText.textContent = "जाँच पूरी हुई। नीचे दी गई रिपोर्ट में गलतियाँ देखें।";
     }
@@ -545,32 +552,56 @@
       return;
     }
 
+    manualStopRequested = false;
+    finalTranscriptBuffer = "";
+
     recognition = new SpeechRecognition();
     recognition.lang = "ar-SA";
     recognition.interimResults = true;
-    recognition.continuous = false;
+    recognition.continuous = true;
 
     recognition.onstart = () => {
       setMicUI(true);
-      statusText.textContent = `आयत ${FATIHA[currentAyahIndex].id} सुन रहा है... पढ़ना शुरू करें।`;
+      statusText.textContent = `आयत ${FATIHA[currentAyahIndex].id} सुन रहा है... सांस लें तो भी सुनना जारी रहेगा।`;
     };
 
     recognition.onresult = (event) => {
       if (isTransitioning) return;
-      let transcript = "";
-      for (let i = 0; i < event.results.length; i++) {
-        transcript += event.results[i][0].transcript + " ";
+      let interim = "";
+      let sessionFinal = "";
+
+      for (let i = event.resultIndex; i < event.results.length; i++) {
+        const txt = event.results[i][0].transcript;
+        if (event.results[i].isFinal) {
+          sessionFinal += txt + " ";
+        } else {
+          interim += txt + " ";
+        }
       }
-      evaluateRecitation(transcript.trim());
+
+      if (sessionFinal.trim()) {
+        finalTranscriptBuffer = (finalTranscriptBuffer + " " + sessionFinal.trim()).trim();
+      }
+
+      const combined = (finalTranscriptBuffer + " " + interim.trim()).trim();
+      evaluateRecitation(combined);
     };
 
     recognition.onerror = (e) => {
-      if (isTransitioning) return;
-      statusText.textContent = "त्रुटि: " + e.error + " (माइक अनुमति या इंटरनेट जांचें)";
+      if (isTransitioning || manualStopRequested) return;
+      if (e.error === "no-speech" || e.error === "aborted") return;
+      statusText.textContent = "त्रुटि: " + e.error + " (Chrome में खोलें या माइक अनुमति जांचें)";
     };
 
     recognition.onend = () => {
-      if (!isTransitioning) {
+      if (isTransitioning || manualStopRequested || !isRecording) {
+        if (!isTransitioning) setMicUI(false);
+        return;
+      }
+      // ब्राउज़र ने अपने-आप रोका हो तो लंबी आयत के लिए दोबारा शुरू करें
+      try {
+        recognition.start();
+      } catch (_) {
         setMicUI(false);
       }
     };
@@ -598,6 +629,7 @@
         micBtn.disabled = false;
       }
 
+      manualStopRequested = false;
       const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
       mediaRecorder = new MediaRecorder(stream);
       audioChunks = [];
@@ -608,7 +640,7 @@
         stream.getTracks().forEach(t => t.stop());
         if (!shouldAnalyze) return;
 
-        statusText.textContent = "AI आपकी आवाज़ का विश्लेषण कर रहा है...";
+        statusText.textContent = "AI आपकी पूरी आयत का विश्लेषण कर रहा है...";
         const blob = new Blob(audioChunks, { type: "audio/webm" });
         const url = URL.createObjectURL(blob);
         const result = await whisperPipeline(url, { language: "arabic", task: "transcribe" });
@@ -618,7 +650,7 @@
 
       mediaRecorder.start();
       setMicUI(true);
-      statusText.textContent = `आयत ${FATIHA[currentAyahIndex].id} रिकॉर्ड हो रही है...`;
+      statusText.textContent = `आयत ${FATIHA[currentAyahIndex].id} रिकॉर्ड हो रही है... पूरी आयत पढ़कर "रोकें" दबाएं।`;
     } catch (err) {
       micBtn.disabled = false;
       statusText.textContent = "Whisper AI त्रुटि: " + err.message;
@@ -626,6 +658,7 @@
   }
 
   function startRecordingForCurrentMode() {
+    finalTranscriptBuffer = "";
     renderAyah();
     if (engineSelect.value === "webspeech") startWebSpeech();
     else startWhisperRecording();
@@ -658,6 +691,7 @@
     clearPendingAutoAdvance();
     stopCurrentRecorder(false);
     isTransitioning = false;
+    finalTranscriptBuffer = "";
     quranAudio.pause();
     quranAudio.currentTime = 0;
     playAudioBtn.textContent = "🔊 सही आयत सुनें";
